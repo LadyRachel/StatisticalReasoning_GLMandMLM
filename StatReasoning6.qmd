@@ -1,0 +1,162 @@
+---
+title: "Stat Reasoning 6"
+format: pdf
+editor: visual
+---
+
+# 1.1 Introduction
+
+```{r}
+library(tidyverse) # For data wrangling
+library(brms) # For stats
+library(ggeffects) # for plotting model predictions
+# Note: I needed to also install the `insight` and `see` packages to get `modelbased` to install properly; try that if you get similar error messages 
+# install.packages('modelbased') # if you need to install this package
+library(modelbased) # for plotting model predictions. supports the link scale (ggeffects does not)
+# install.packages('faraway') # if you need to install this package
+library(faraway) # For data on galapagos species richess
+```
+```{r}
+?brmsfamily
+```
+
+##Q1.1a What values can each of the response variables take on?
+Counts of Clarkia flowers in a meadow: positive integers, or zeros.
+Whether or not a female elephant seal gives birth: Binary 0/1
+The percent cover of red algae in the intertidal: proportions/fractions/percentages
+Growth of a tree from one year to the next: positive 
+The spatial area of a forest in square meters:
+
+##Q1.1b Choose a distribution that fits each of the response variables
+Counts of Clarkia flowers in a meadow: 
+Whether or not a female elephant seal gives birth: binomial
+The percent cover of red algae in the intertidal: beta distribution 
+Growth of a tree from one year to the next: 
+The spatial area of a forest in square meters: 
+
+##Q1.2 Choose a distribution that fits your final project response variable
+My response variable is if the gene is duplicated or not based on a host of other factors like gene length, gene density, gene family, distance to nearest gene. The response variable can take on positive, zeros, integers of 0/1's. The best distribution that will fit will be a binomial distribution. 
+
+#1.2 GLM with a log link
+```{r}
+# Read in the pre-stored data
+data("gala")
+# Check out the first 6 rows
+head(gala)
+
+```
+```{r}
+?gala
+```
+##Q1.3 Plot a histogram of the response variable Endemics
+```{r}
+ggplot(gala, aes(x=Endemics))+ 
+  geom_density()
+```
+
+##Q1.4 Plot Endemics ~ Elevation
+```{r}
+ggplot(gala, aes(x=Elevation, y=Endemics))+
+         geom_point()
+```
+#Run the model
+```{r}
+# Endemics ~ Elevation
+m.elev <- 
+  brm(data = gala, # Give the model the penguins data
+      # Choose a poisson distribution - THIS IS THE NEW PART!
+      family = poisson(link = "log"),
+      # Specify the model here. 
+      Endemics ~ 1 + Elevation,
+      # Here's where you specify parameters for executing the Markov chains
+      # We're using similar to the defaults, except we set cores to 4 so the analysis runs faster than the default of 1
+      iter = 2000, warmup = 1000, chains = 4, cores = 4,
+      # Save the fitted model object as output - helpful for reloading in the output later
+      file = "output/m.elev")
+```
+```{r}
+plot(m.elev)
+```
+```{r}
+pairs(m.elev)
+```
+```{r}
+summary(m.elev)
+```
+
+##Q1.5 Evaluate the output
+THis is a verryyyyy bad model! The Rhats are cazy high, chains do not overlap and slope and the confidence interval passes through zero indicating that we cannot be condifent the model doesn't contain zero. 
+
+##Q1.6 Center the predictors
+```{r}
+gala$Elevation_ctr <- gala$Elevation - mean(gala$Elevation)
+```
+
+
+```{r}
+# Endemics ~ Elevation
+m.elev2 <- 
+  brm(data = gala, # Give the model the gala data
+      # Choose a poisson distribution - THIS IS THE NEW PART!
+      family = poisson(link = "log"),
+      # Specify the model here. 
+      Endemics ~ 1 + Elevation_ctr,
+      # Here's where you specify parameters for executing the Markov chains
+      # We're using similar to the defaults, except we set cores to 4 so the analysis runs faster than the default of 1
+      iter = 6000, warmup = 4000, chains = 4, cores = 4,
+      prior = prior(normal(0, 0.1), class = b),
+      # Save the fitted model object as output - helpful for reloading in the output later
+      file = "output/m.elev2")
+```
+
+```{r}
+plot(m.elev2)
+pairs(m.elev2)
+print(m.elev2, digits = 4)
+```
+
+
+#Plot the posterior
+```{r}
+preds <- estimate_expectation(m.elev2, by = 'Elevation_ctr')
+plot(preds, show_data = TRUE)
+```
+```{r}
+predslog <- estimate_expectation(m.elev2, by = 'Elevation_ctr', predict = 'link')
+plot(predslog)
+```
+#Interpreting link scale coefficients
+```{r}
+print(m.elev2, digits = 4)
+```
+Normally, we would look at the estimate of Elevation_ctr (0.0013 for my model) and say that “for every one meter of Elevation, we have an increase in 0.0013 endemic species”. However, this is on the log scale, which means that “for every one meter of Elevation, we have an increase in 0.0013 log(endemic species)”. This is the linear slope that we see when we plot the estimate_expectation(m.elev2, by = 'Elevation_ctr', predict = 'link').
+
+We want things on the “response” aka “measurement” scale, though, which is in the units that we care about (# of species). To back-transform this and interpret it properly, we need to do two things:
+
+Back transform the value using the inverse of the link function - in this case, we exponentiate it, since exponentiating is the inverse of logging
+
+Interpret the result on a multiplicative scale
+
+Backtransform:
+
+My slope value is 0.0013, so I will take the exp() of that value:
+```{r}
+exp(0.0013)
+```
+This back transforms to 1.0013
+
+Interpret:
+This value of 1.0013 does NOT mean that for every 1m of elevation, you get an increase 1.0013 species. Because it is a log scale specifically, our response variable is increasing exponentially with our predictor, like in the graph we made above and copied below. The correct way to interpret this value is multiplicatively: for every 1m of elevation, you get an increase in 1.0013 times as many species as the previous meter.
+
+```{r}
+plot(preds, show_data = TRUE)
+```
+A nice way to think about this is percent increase in species per meter. If your back-transformed slope is 1.00, you have no change: for every 1m of elevation, you get 1x as many species, which is exactly the same number as before. If you had a back-transformed value of 1.01, you would have 1.01x as many species, or a (1.01 - 1.00)* 100 = 1% increase in species per meter of elevation. If you got a back-transformed slope value of 0.5, then for every m of elevation, you would have (0.5 - 1.0)*100 = -50% change, or a 50% decline in number of species per m of elevation
+
+This can be confusing since it’s a whole new way to interpret these values. Thankfully, a lot of distributions use log link scales, so you can implement this method quite often.
+
+##Q1.7 What is the percent change on the response scale?
+```{r}
+
+```
+
